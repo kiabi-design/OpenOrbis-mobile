@@ -1,65 +1,11 @@
 name: APK
-on: workflow_dispatch
-permissions:
-  contents: write
-jobs:
-  build:
-    runs-on: ubuntu-24.04
-    env:
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version: stable
-          cache: false
-      - name: Sources
+      - name: PkgTool
         run: |
-          unzip -q OpenOrbis-Mobile-redesign.zip -d src
-          mkdir -p dl rt/sdk/modules rt/dotnet rt/glibc rt/pkgtool rt/clang apk/lib/arm64-v8a apk/assets
-      - name: PS4 SDK
-        run: |
-          gh release download -R OpenOrbis/OpenOrbis-PS4-Toolchain -p '*.tar.gz' -D dl/sdk
-          mkdir dl/oo && tar -xzf "$(ls dl/sdk/*.tar.gz | tail -1)" -C dl/oo
-          S=$(dirname "$(find dl/oo -name link.x | head -1)")
-          cp -r $S/include $S/lib $S/link.x rt/sdk/
-          rm -rf rt/sdk/include/c++
-          for f in libc.prx libSceFios2.prx right.sprx icon0.png; do
-            p=$(find dl/oo -name $f | head -1)
-            test -n "$p" || { echo "not found: $f"; exit 1; }
-            case $f in icon0.png) cp "$p" rt/sdk/ ;; *) cp "$p" rt/sdk/modules/ ;; esac
-          done
-          if [ ! -f rt/sdk/lib/libclang_rt.a ]; then
-            b=$(find rt/sdk/lib -name 'libclang_rt*.a' | head -1)
-            if [ -n "$b" ]; then cp "$b" rt/sdk/lib/libclang_rt.a; else ar rc rt/sdk/lib/libclang_rt.a; fi
-          fi
-      - name: Zig
-        run: |
-          pip download ziglang==0.13.0 --no-deps --only-binary=:all: --platform manylinux2014_aarch64 -d dl/zig
-          unzip -q dl/zig/*.whl -d dl/zig
-          cp dl/zig/ziglang/zig apk/lib/arm64-v8a/libzig.so
-          cp -r dl/zig/ziglang/lib/include rt/clang/
-      - name: fself and gp4
-        run: |
-          OUT=$PWD/apk/lib/arm64-v8a
-          for t in fself gp4; do
-            git clone -q --depth 1 https://github.com/OpenOrbis/create-$t dl/create-$t
-            cd dl/create-$t/cmd/create-$t
-            M=; if [ -f go-linux.mod ]; then M=-modfile=go-linux.mod; fi
-            CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build $M -o $OUT/lib$t.so
-            cd $GITHUB_WORKSPACE
-          done
-      - name: .NET and glibc
-        run: |
-          id=$(docker create --platform linux/arm64 mcr.microsoft.com/dotnet/runtime:8.0-noble)
-          docker cp $id:/usr/share/dotnet/shared/Microsoft.NETCore.App dl/netapp
-          docker cp $id:/usr/lib/aarch64-linux-gnu dl/libs
-          cp dl/netapp/8.*/* rt/dotnet/
-          for f in dl/libs/*.so*; do cp -L "$f" rt/glibc/ 2>/dev/null || true; done
-          rm -f rt/glibc/libicu*
-          cp -L dl/libs/ld-linux-aarch64.so.1 apk/lib/arm64-v8a/libld.so
-          sudo apt-get update -qq && sudo apt-get install -y -qq gcc-aarch64-linux-gnu libc6-dev-arm64-cross
-          aarch64-linux-gnu-gcc -O2 src/host/host.c -o rt/dotnethost -ldl
+          git clone -q --depth 1 https://github.com/maxton/LibOrbisPkg dl/orbis
+          proj=$(find dl/orbis -name PkgTool.Core.csproj | head -1)
+          dotnet publish "$proj" -c Release -o dl/pkg
+          cp dl/pkg/*.dll rt/pkgtool/
+          test -f rt/pkgtool/PkgTool.Core.dll
       - name: PkgTool
         run: |
           curl -fsSL -o dl/pkg.zip https://github.com/maxton/LibOrbisPkg/releases/latest/download/PkgTool.Core-linux-x64-0.2.231.zip
